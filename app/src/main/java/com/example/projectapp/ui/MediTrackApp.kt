@@ -1,6 +1,6 @@
-
 package com.example.projectapp.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -11,6 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.example.projectapp.data.MedicineRepository
+import com.example.projectapp.data.MedicineValidator
 import com.example.projectapp.model.Medicine
 import com.example.projectapp.model.doseKeyForToday
 import com.example.projectapp.notifications.MedicineAlarmScheduler
@@ -18,13 +20,8 @@ import com.example.projectapp.ui.screens.*
 import java.util.UUID
 
 enum class AppScreen {
-    HOME,
-    SCHEDULE,
-    HISTORY,
-    SETTINGS,
-    ADD,
-    DETAILS,
-    EDIT
+    HOME, SCHEDULE, HISTORY, SETTINGS,
+    ADD, DETAILS, EDIT
 }
 
 @Composable
@@ -40,40 +37,25 @@ fun MediTrackApp() {
         mutableStateOf("")
     }
 
-    val medicines = remember {
-        mutableStateListOf(
-            Medicine(
-                id = "1",
-                name = "Vitamin C",
-                dosage = "500 mg",
-                time = "08:00 AM",
-                times = listOf("08:00 AM"),
-                startDate = "2026-11-16",
-                endDate = "2026-12-16",
-                frequency = "Daily"
-            ),
-            Medicine(
-                id = "2",
-                name = "Vitamin D",
-                dosage = "1000 IU",
-                time = "09:00 PM",
-                times = listOf("09:00 PM"),
-                startDate = "2026-11-16",
-                endDate = "2026-12-16",
-                frequency = "Daily"
-            )
-        )
+    val repository = remember {
+        MedicineRepository()
     }
 
-    // Restore previously scheduled alarms.
-    LaunchedEffect(Unit) {
+    val medicines = repository.getAllMedicines()
 
+    fun showMessage(message: String) {
+        Toast.makeText(
+            context,
+            message,
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    LaunchedEffect(Unit) {
         MedicineAlarmScheduler.restoreAlarms(context)
 
         medicines.forEach { medicine ->
-
             medicine.times.forEach { doseTime ->
-
                 MedicineAlarmScheduler.scheduleDailyDose(
                     context = context,
                     medicineId = medicine.id,
@@ -85,15 +67,10 @@ fun MediTrackApp() {
         }
     }
 
-    val selectedMedicine = medicines.find {
-        it.id == selectedId
-    }
+    val selectedMedicine = repository.getMedicineById(selectedId)
 
-    // Register a dose as taken.
-    fun markDoseTaken(
-        medicine: Medicine,
-        time: String
-    ) {
+    fun markDoseTaken(medicine: Medicine, time: String) {
+
         val index = medicines.indexOfFirst {
             it.id == medicine.id
         }
@@ -119,18 +96,14 @@ fun MediTrackApp() {
 
     Scaffold(
         bottomBar = {
-
-            if (
-                currentScreen in listOf(
+            if (currentScreen in listOf(
                     AppScreen.HOME,
                     AppScreen.SCHEDULE,
                     AppScreen.HISTORY,
                     AppScreen.SETTINGS
                 )
             ) {
-
                 NavigationBar {
-
                     val items = listOf(
                         AppScreen.HOME to "Home",
                         AppScreen.SCHEDULE to "Schedule",
@@ -139,14 +112,11 @@ fun MediTrackApp() {
                     )
 
                     items.forEach { (screen, label) ->
-
                         NavigationBarItem(
                             selected = currentScreen == screen,
-
                             onClick = {
                                 currentScreen = screen
                             },
-
                             icon = {
                                 Text(
                                     when (screen) {
@@ -157,16 +127,12 @@ fun MediTrackApp() {
                                     }
                                 )
                             },
-
-                            label = {
-                                Text(label)
-                            }
+                            label = { Text(label) }
                         )
                     }
                 }
             }
         }
-
     ) { padding ->
 
         Box(
@@ -179,16 +145,13 @@ fun MediTrackApp() {
 
                 AppScreen.HOME -> HomeScreen(
                     medicines = medicines,
-
                     onAdd = {
                         currentScreen = AppScreen.ADD
                     },
-
                     onOpen = { id ->
                         selectedId = id
                         currentScreen = AppScreen.DETAILS
                     },
-
                     onDoseTaken = { medicine, time ->
                         markDoseTaken(medicine, time)
                     }
@@ -196,12 +159,10 @@ fun MediTrackApp() {
 
                 AppScreen.SCHEDULE -> ScheduleScreen(
                     medicines = medicines,
-
                     onOpen = { id ->
                         selectedId = id
                         currentScreen = AppScreen.DETAILS
                     },
-
                     onDoseTaken = { medicine, time ->
                         markDoseTaken(medicine, time)
                     }
@@ -215,32 +176,47 @@ fun MediTrackApp() {
 
                 AppScreen.ADD -> MedicineFormScreen(
                     medicine = null,
-
                     onBack = {
                         currentScreen = AppScreen.HOME
                     },
-
                     onSave = { medicine ->
 
-                        val newMedicine = medicine.copy(
-                            id = UUID.randomUUID().toString()
-                        )
+                        val error = MedicineValidator.validate(medicine)
 
-                        medicines.add(newMedicine)
+                        if (error != null) {
+                            showMessage(error)
+                        } else {
 
-                        // Schedule every medication time.
-                        newMedicine.times.forEach { doseTime ->
-
-                            MedicineAlarmScheduler.scheduleDailyDose(
-                                context = context,
-                                medicineId = newMedicine.id,
-                                medicineName = newMedicine.name,
-                                dosage = newMedicine.dosage,
-                                time = doseTime
+                            val newMedicine = medicine.copy(
+                                id = UUID.randomUUID().toString()
                             )
-                        }
 
-                        currentScreen = AppScreen.HOME
+                            val saved = repository.addMedicine(newMedicine)
+
+                            if (saved) {
+
+                                newMedicine.times.forEach { doseTime ->
+                                    MedicineAlarmScheduler.scheduleDailyDose(
+                                        context = context,
+                                        medicineId = newMedicine.id,
+                                        medicineName = newMedicine.name,
+                                        dosage = newMedicine.dosage,
+                                        time = doseTime
+                                    )
+                                }
+
+                                currentScreen = AppScreen.HOME
+
+                                showMessage(
+                                    "Medicine added successfully!"
+                                )
+
+                            } else {
+                                showMessage(
+                                    "Failed to save medicine."
+                                )
+                            }
+                        }
                     }
                 )
 
@@ -250,15 +226,12 @@ fun MediTrackApp() {
 
                         DetailsScreen(
                             medicine = medicine,
-
                             onBack = {
                                 currentScreen = AppScreen.HOME
                             },
-
                             onEdit = {
                                 currentScreen = AppScreen.EDIT
                             },
-
                             onDelete = {
 
                                 MedicineAlarmScheduler.cancelMedicine(
@@ -281,45 +254,56 @@ fun MediTrackApp() {
 
                         MedicineFormScreen(
                             medicine = medicine,
-
                             onBack = {
                                 currentScreen = AppScreen.DETAILS
                             },
-
                             onSave = { updated ->
 
-                                val index = medicines.indexOfFirst {
-                                    it.id == medicine.id
-                                }
+                                val error = MedicineValidator.validate(updated)
 
-                                if (index >= 0) {
+                                if (error != null) {
+                                    showMessage(error)
+                                } else {
 
-                                    val updatedMedicine = updated.copy(
-                                        id = medicine.id
-                                    )
+                                    val index = medicines.indexOfFirst {
+                                        it.id == medicine.id
+                                    }
 
-                                    // Cancel old alarms.
-                                    MedicineAlarmScheduler.cancelMedicine(
-                                        context,
-                                        medicine.id
-                                    )
+                                    if (index >= 0) {
 
-                                    medicines[index] = updatedMedicine
+                                        val updatedMedicine = updated.copy(
+                                            id = medicine.id
+                                        )
 
-                                    // Schedule new alarms.
-                                    updatedMedicine.times.forEach { doseTime ->
+                                        MedicineAlarmScheduler.cancelMedicine(
+                                            context,
+                                            medicine.id
+                                        )
 
-                                        MedicineAlarmScheduler.scheduleDailyDose(
-                                            context = context,
-                                            medicineId = updatedMedicine.id,
-                                            medicineName = updatedMedicine.name,
-                                            dosage = updatedMedicine.dosage,
-                                            time = doseTime
+                                        medicines[index] = updatedMedicine
+
+                                        updatedMedicine.times.forEach { doseTime ->
+                                            MedicineAlarmScheduler.scheduleDailyDose(
+                                                context = context,
+                                                medicineId = updatedMedicine.id,
+                                                medicineName = updatedMedicine.name,
+                                                dosage = updatedMedicine.dosage,
+                                                time = doseTime
+                                            )
+                                        }
+
+                                        showMessage(
+                                            "Medicine updated successfully!"
+                                        )
+
+                                        currentScreen = AppScreen.DETAILS
+
+                                    } else {
+                                        showMessage(
+                                            "Medicine not found."
                                         )
                                     }
                                 }
-
-                                currentScreen = AppScreen.DETAILS
                             }
                         )
                     }
