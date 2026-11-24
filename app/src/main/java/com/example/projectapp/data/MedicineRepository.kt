@@ -35,4 +35,38 @@ class MedicineRepository {
     fun getMedicineById(id: String): Medicine? {
         return medicines.find { it.id == id }
     }
+
+    fun updateMedicine(medicine: Medicine): Boolean {
+
+        val error = MedicineValidator.validate(medicine)
+
+        if (error != null || medicine.id.isBlank()) {
+            return false
+        }
+
+        val index = medicines.indexOfFirst { it.id == medicine.id }
+
+        if (index == -1) {
+            return false
+        }
+
+        medicines[index] = medicine
+        return true
+    }
+
+    fun deleteMedicine(id: String): Boolean {
+
+        if (id.isBlank()) {
+            return false
+        }
+
+        val index = medicines.indexOfFirst { it.id == id }
+
+        if (index == -1) {
+            return false
+        }
+
+        medicines.removeAt(index)
+        return true
+    }
 }

@@ -71,27 +71,25 @@ fun MediTrackApp() {
 
     fun markDoseTaken(medicine: Medicine, time: String) {
 
-        val index = medicines.indexOfFirst {
-            it.id == medicine.id
+        val currentMedicine = repository.getMedicineById(medicine.id)
+            ?: return
+
+        val key = doseKeyForToday(time)
+
+        val updatedKeys = (
+                currentMedicine.takenDoseKeys + key
+                ).distinct()
+
+        val allTaken = currentMedicine.times.all { doseTime ->
+            updatedKeys.contains(doseKeyForToday(doseTime))
         }
 
-        if (index >= 0) {
+        val updatedMedicine = currentMedicine.copy(
+            takenDoseKeys = updatedKeys,
+            isTaken = allTaken
+        )
 
-            val key = doseKeyForToday(time)
-
-            val updatedKeys = (
-                    medicines[index].takenDoseKeys + key
-                    ).distinct()
-
-            val allTaken = medicine.times.all { doseTime ->
-                updatedKeys.contains(doseKeyForToday(doseTime))
-            }
-
-            medicines[index] = medicine.copy(
-                takenDoseKeys = updatedKeys,
-                isTaken = allTaken
-            )
-        }
+        repository.updateMedicine(updatedMedicine)
     }
 
     Scaffold(
@@ -234,15 +232,29 @@ fun MediTrackApp() {
                             },
                             onDelete = {
 
-                                MedicineAlarmScheduler.cancelMedicine(
-                                    context,
+                                val deleted = repository.deleteMedicine(
                                     medicine.id
                                 )
 
-                                medicines.remove(medicine)
+                                if (deleted) {
 
-                                selectedId = ""
-                                currentScreen = AppScreen.HOME
+                                    MedicineAlarmScheduler.cancelMedicine(
+                                        context,
+                                        medicine.id
+                                    )
+
+                                    selectedId = ""
+                                    currentScreen = AppScreen.HOME
+
+                                    showMessage(
+                                        "Medicine deleted successfully!"
+                                    )
+
+                                } else {
+                                    showMessage(
+                                        "Failed to delete medicine."
+                                    )
+                                }
                             }
                         )
                     }
@@ -265,22 +277,20 @@ fun MediTrackApp() {
                                     showMessage(error)
                                 } else {
 
-                                    val index = medicines.indexOfFirst {
-                                        it.id == medicine.id
-                                    }
+                                    val updatedMedicine = updated.copy(
+                                        id = medicine.id
+                                    )
 
-                                    if (index >= 0) {
+                                    val saved = repository.updateMedicine(
+                                        updatedMedicine
+                                    )
 
-                                        val updatedMedicine = updated.copy(
-                                            id = medicine.id
-                                        )
+                                    if (saved) {
 
                                         MedicineAlarmScheduler.cancelMedicine(
                                             context,
                                             medicine.id
                                         )
-
-                                        medicines[index] = updatedMedicine
 
                                         updatedMedicine.times.forEach { doseTime ->
                                             MedicineAlarmScheduler.scheduleDailyDose(
@@ -300,7 +310,7 @@ fun MediTrackApp() {
 
                                     } else {
                                         showMessage(
-                                            "Medicine not found."
+                                            "Failed to update medicine."
                                         )
                                     }
                                 }
