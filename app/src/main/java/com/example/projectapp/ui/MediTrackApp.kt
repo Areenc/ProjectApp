@@ -51,9 +51,32 @@ fun MediTrackApp() {
         ).show()
     }
 
+// Start real-time Firestore updates.
+    DisposableEffect(repository) {
+        repository.startListening { error ->
+            showMessage(error)
+        }
+
+        onDispose {
+            repository.stopListening()
+        }
+    }
+
+// Restore and schedule alarms when medicines are loaded or changed.
     LaunchedEffect(Unit) {
         MedicineAlarmScheduler.restoreAlarms(context)
+    }
 
+    LaunchedEffect(
+        medicines.map { medicine ->
+            listOf(
+                medicine.id,
+                medicine.name,
+                medicine.dosage,
+                medicine.times
+            )
+        }
+    ) {
         medicines.forEach { medicine ->
             medicine.times.forEach { doseTime ->
                 MedicineAlarmScheduler.scheduleDailyDose(
@@ -89,7 +112,11 @@ fun MediTrackApp() {
             isTaken = allTaken
         )
 
-        repository.updateMedicine(updatedMedicine)
+        repository.updateMedicine(updatedMedicine) { saved, error ->
+            if (!saved) {
+                showMessage(error ?: "Failed to update dose.")
+            }
+        }
     }
 
     Scaffold(
@@ -121,7 +148,7 @@ fun MediTrackApp() {
                                         AppScreen.HOME -> "⌂"
                                         AppScreen.SCHEDULE -> "▦"
                                         AppScreen.HISTORY -> "◷"
-                                        else -> "⚙"
+                                        else -> "⚙️"
                                     }
                                 )
                             },
@@ -189,30 +216,31 @@ fun MediTrackApp() {
                                 id = UUID.randomUUID().toString()
                             )
 
-                            val saved = repository.addMedicine(newMedicine)
+                            repository.addMedicine(newMedicine) { saved, saveError ->
 
-                            if (saved) {
+                                if (saved) {
 
-                                newMedicine.times.forEach { doseTime ->
-                                    MedicineAlarmScheduler.scheduleDailyDose(
-                                        context = context,
-                                        medicineId = newMedicine.id,
-                                        medicineName = newMedicine.name,
-                                        dosage = newMedicine.dosage,
-                                        time = doseTime
+                                    newMedicine.times.forEach { doseTime ->
+                                        MedicineAlarmScheduler.scheduleDailyDose(
+                                            context = context,
+                                            medicineId = newMedicine.id,
+                                            medicineName = newMedicine.name,
+                                            dosage = newMedicine.dosage,
+                                            time = doseTime
+                                        )
+                                    }
+
+                                    currentScreen = AppScreen.HOME
+
+                                    showMessage(
+                                        "Medicine added successfully!"
+                                    )
+
+                                } else {
+                                    showMessage(
+                                        saveError ?: "Failed to save medicine."
                                     )
                                 }
-
-                                currentScreen = AppScreen.HOME
-
-                                showMessage(
-                                    "Medicine added successfully!"
-                                )
-
-                            } else {
-                                showMessage(
-                                    "Failed to save medicine."
-                                )
                             }
                         }
                     }
@@ -232,28 +260,26 @@ fun MediTrackApp() {
                             },
                             onDelete = {
 
-                                val deleted = repository.deleteMedicine(
-                                    medicine.id
-                                )
+                                repository.deleteMedicine(medicine.id) { deleted, error ->
 
-                                if (deleted) {
+                                    if (deleted) {
 
-                                    MedicineAlarmScheduler.cancelMedicine(
-                                        context,
-                                        medicine.id
-                                    )
+                                        MedicineAlarmScheduler.cancelMedicine(
+                                            context,
+                                            medicine.id
+                                        )
 
-                                    selectedId = ""
-                                    currentScreen = AppScreen.HOME
+                                        selectedId = ""
+                                        currentScreen = AppScreen.HOME
 
-                                    showMessage(
-                                        "Medicine deleted successfully!"
-                                    )
+                                        showMessage("Medicine deleted successfully!"
+                                        )
 
-                                } else {
-                                    showMessage(
-                                        "Failed to delete medicine."
-                                    )
+                                    } else {
+                                        showMessage(
+                                            error ?: "Failed to delete medicine."
+                                        )
+                                    }
                                 }
                             }
                         )
@@ -281,37 +307,36 @@ fun MediTrackApp() {
                                         id = medicine.id
                                     )
 
-                                    val saved = repository.updateMedicine(
-                                        updatedMedicine
-                                    )
+                                    repository.updateMedicine(updatedMedicine) { saved, saveError ->
 
-                                    if (saved) {
+                                        if (saved) {
 
-                                        MedicineAlarmScheduler.cancelMedicine(
-                                            context,
-                                            medicine.id
-                                        )
+                                            MedicineAlarmScheduler.cancelMedicine(
+                                                context,
+                                                medicine.id
+                                            )
 
-                                        updatedMedicine.times.forEach { doseTime ->
-                                            MedicineAlarmScheduler.scheduleDailyDose(
-                                                context = context,
-                                                medicineId = updatedMedicine.id,
-                                                medicineName = updatedMedicine.name,
-                                                dosage = updatedMedicine.dosage,
-                                                time = doseTime
+                                            updatedMedicine.times.forEach { doseTime ->
+                                                MedicineAlarmScheduler.scheduleDailyDose(
+                                                    context = context,
+                                                    medicineId = updatedMedicine.id,
+                                                    medicineName = updatedMedicine.name,
+                                                    dosage = updatedMedicine.dosage,
+                                                    time = doseTime
+                                                )
+                                            }
+
+                                            showMessage(
+                                                "Medicine updated successfully!"
+                                            )
+
+                                            currentScreen = AppScreen.DETAILS
+
+                                        } else {
+                                            showMessage(
+                                                saveError ?: "Failed to update medicine."
                                             )
                                         }
-
-                                        showMessage(
-                                            "Medicine updated successfully!"
-                                        )
-
-                                        currentScreen = AppScreen.DETAILS
-
-                                    } else {
-                                        showMessage(
-                                            "Failed to update medicine."
-                                        )
                                     }
                                 }
                             }
