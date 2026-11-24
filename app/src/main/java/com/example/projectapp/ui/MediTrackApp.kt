@@ -1,0 +1,349 @@
+package com.example.projectapp.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.projectapp.data.MedicineRepository
+import com.example.projectapp.data.MedicineValidator
+import com.example.projectapp.model.Medicine
+import com.example.projectapp.model.doseKeyForToday
+import com.example.projectapp.notifications.MedicineAlarmScheduler
+import com.example.projectapp.ui.screens.*
+import java.util.UUID
+
+enum class AppScreen {
+    HOME, SCHEDULE, HISTORY, SETTINGS,
+    ADD, DETAILS, EDIT
+}
+
+@Composable
+fun MediTrackApp() {
+
+    val context = LocalContext.current
+
+    var currentScreen by remember {
+        mutableStateOf(AppScreen.HOME)
+    }
+
+    var selectedId by remember {
+        mutableStateOf("")
+    }
+
+    val repository = remember {
+        MedicineRepository()
+    }
+
+    val medicines = repository.getAllMedicines()
+
+    fun showMessage(message: String) {
+        Toast.makeText(
+            context,
+            message,
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+// Start real-time Firestore updates.
+    DisposableEffect(repository) {
+        repository.startListening { error ->
+            showMessage(error)
+        }
+
+        onDispose {
+            repository.stopListening()
+        }
+    }
+
+// Restore and schedule alarms when medicines are loaded or changed.
+    LaunchedEffect(Unit) {
+        MedicineAlarmScheduler.restoreAlarms(context)
+    }
+
+    LaunchedEffect(
+        medicines.map { medicine ->
+            listOf(
+                medicine.id,
+                medicine.name,
+                medicine.dosage,
+                medicine.times
+            )
+        }
+    ) {
+        medicines.forEach { medicine ->
+            medicine.times.forEach { doseTime ->
+                MedicineAlarmScheduler.scheduleDailyDose(
+                    context = context,
+                    medicineId = medicine.id,
+                    medicineName = medicine.name,
+                    dosage = medicine.dosage,
+                    time = doseTime
+                )
+            }
+        }
+    }
+
+    val selectedMedicine = repository.getMedicineById(selectedId)
+
+    fun markDoseTaken(medicine: Medicine, time: String) {
+
+        val currentMedicine = repository.getMedicineById(medicine.id)
+            ?: return
+
+        val key = doseKeyForToday(time)
+
+        val updatedKeys = (
+                currentMedicine.takenDoseKeys + key
+                ).distinct()
+
+        val allTaken = currentMedicine.times.all { doseTime ->
+            updatedKeys.contains(doseKeyForToday(doseTime))
+        }
+
+        val updatedMedicine = currentMedicine.copy(
+            takenDoseKeys = updatedKeys,
+            isTaken = allTaken
+        )
+
+        repository.updateMedicine(updatedMedicine) { saved, error ->
+            if (!saved) {
+                showMessage(error ?: "Failed to update dose.")
+            }
+        }
+    }
+
+    Scaffold(
+        bottomBar = {
+            if (currentScreen in listOf(
+                    AppScreen.HOME,
+                    AppScreen.SCHEDULE,
+                    AppScreen.HISTORY,
+                    AppScreen.SETTINGS
+                )
+            ) {
+                NavigationBar {
+                    val items = listOf(
+                        AppScreen.HOME to "Home",
+                        AppScreen.SCHEDULE to "Schedule",
+                        AppScreen.HISTORY to "History",
+                        AppScreen.SETTINGS to "Settings"
+                    )
+
+                    items.forEach { (screen, label) ->
+                        NavigationBarItem(
+                            selected = currentScreen == screen,
+                            onClick = {
+                                currentScreen = screen
+                            },
+                            icon = {
+                                Text(
+                                    when (screen) {
+                                        AppScreen.HOME -> "⌂"
+                                        AppScreen.SCHEDULE -> "▦"
+                                        AppScreen.HISTORY -> "◷"
+                                        else -> "⚙️"
+                                    }
+                                )
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { padding ->
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+
+            when (currentScreen) {
+
+                AppScreen.HOME -> HomeScreen(
+                    medicines = medicines,
+                    onAdd = {
+                        currentScreen = AppScreen.ADD
+                    },
+                    onOpen = { id ->
+                        selectedId = id
+                        currentScreen = AppScreen.DETAILS
+                    },
+                    onDoseTaken = { medicine, time ->
+                        markDoseTaken(medicine, time)
+                    }
+                )
+
+                AppScreen.SCHEDULE -> ScheduleScreen(
+                    medicines = medicines,
+                    onOpen = { id ->
+                        selectedId = id
+                        currentScreen = AppScreen.DETAILS
+                    },
+                    onDoseTaken = { medicine, time ->
+                        markDoseTaken(medicine, time)
+                    }
+                )
+
+                AppScreen.HISTORY -> HistoryScreen(
+                    medicines = medicines
+                )
+
+                AppScreen.SETTINGS -> SettingsScreen()
+
+                AppScreen.ADD -> MedicineFormScreen(
+                    medicine = null,
+                    onBack = {
+                        currentScreen = AppScreen.HOME
+                    },
+                    onSave = { medicine ->
+
+                        val error = MedicineValidator.validate(medicine)
+
+                        if (error != null) {
+                            showMessage(error)
+                        } else {
+
+                            val newMedicine = medicine.copy(
+                                id = UUID.randomUUID().toString()
+                            )
+
+                            repository.addMedicine(newMedicine) { saved, saveError ->
+
+                                if (saved) {
+
+                                    newMedicine.times.forEach { doseTime ->
+                                        MedicineAlarmScheduler.scheduleDailyDose(
+                                            context = context,
+                                            medicineId = newMedicine.id,
+                                            medicineName = newMedicine.name,
+                                            dosage = newMedicine.dosage,
+                                            time = doseTime
+                                        )
+                                    }
+
+                                    currentScreen = AppScreen.HOME
+
+                                    showMessage(
+                                        "Medicine added successfully!"
+                                    )
+
+                                } else {
+                                    showMessage(
+                                        saveError ?: "Failed to save medicine."
+                                    )
+                                }
+                            }
+                        }
+                    }
+                )
+
+                AppScreen.DETAILS -> {
+
+                    selectedMedicine?.let { medicine ->
+
+                        DetailsScreen(
+                            medicine = medicine,
+                            onBack = {
+                                currentScreen = AppScreen.HOME
+                            },
+                            onEdit = {
+                                currentScreen = AppScreen.EDIT
+                            },
+                            onDelete = {
+
+                                repository.deleteMedicine(medicine.id) { deleted, error ->
+
+                                    if (deleted) {
+
+                                        MedicineAlarmScheduler.cancelMedicine(
+                                            context,
+                                            medicine.id
+                                        )
+
+                                        selectedId = ""
+                                        currentScreen = AppScreen.HOME
+
+                                        showMessage("Medicine deleted successfully!"
+                                        )
+
+                                    } else {
+                                        showMessage(
+                                            error ?: "Failed to delete medicine."
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+
+                AppScreen.EDIT -> {
+
+                    selectedMedicine?.let { medicine ->
+
+                        MedicineFormScreen(
+                            medicine = medicine,
+                            onBack = {
+                                currentScreen = AppScreen.DETAILS
+                            },
+                            onSave = { updated ->
+
+                                val error = MedicineValidator.validate(updated)
+
+                                if (error != null) {
+                                    showMessage(error)
+                                } else {
+
+                                    val updatedMedicine = updated.copy(
+                                        id = medicine.id
+                                    )
+
+                                    repository.updateMedicine(updatedMedicine) { saved, saveError ->
+
+                                        if (saved) {
+
+                                            MedicineAlarmScheduler.cancelMedicine(
+                                                context,
+                                                medicine.id
+                                            )
+
+                                            updatedMedicine.times.forEach { doseTime ->
+                                                MedicineAlarmScheduler.scheduleDailyDose(
+                                                    context = context,
+                                                    medicineId = updatedMedicine.id,
+                                                    medicineName = updatedMedicine.name,
+                                                    dosage = updatedMedicine.dosage,
+                                                    time = doseTime
+                                                )
+                                            }
+
+                                            showMessage(
+                                                "Medicine updated successfully!"
+                                            )
+
+                                            currentScreen = AppScreen.DETAILS
+
+                                        } else {
+                                            showMessage(
+                                                saveError ?: "Failed to update medicine."
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
