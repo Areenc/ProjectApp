@@ -1,6 +1,9 @@
 
 package com.example.projectapp.ui.screens
-
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.ui.platform.LocalContext
+import java.util.Calendar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -85,14 +88,18 @@ fun HomeScreen(
             }
 
             Surface(
+                onClick = onAdd,
                 shape = RoundedCornerShape(16.dp),
                 color = SoftGreen
             ) {
                 Text(
-                    "✚",
-                    modifier = Modifier.padding(14.dp),
+                    "+",
+                    modifier = Modifier.padding(
+                        horizontal = 17.dp,
+                        vertical = 10.dp
+                    ),
                     color = HealthGreen,
-                    fontSize = 25.sp,
+                    fontSize = 30.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -426,6 +433,8 @@ fun MedicineFormScreen(
     onSave: (Medicine) -> Unit
 ) {
 
+    val context = LocalContext.current
+
     var name by remember(medicine) {
         mutableStateOf(medicine?.name ?: "")
     }
@@ -462,6 +471,115 @@ fun MedicineFormScreen(
         mutableStateOf("")
     }
 
+    var frequencyExpanded by remember {
+        mutableStateOf(false)
+    }
+
+
+// --------------------------------------------------
+// DATE PICKER
+// --------------------------------------------------
+
+    fun openDatePicker(
+        currentDate: String,
+        onDateSelected: (String) -> Unit
+    ) {
+
+        val calendar = Calendar.getInstance()
+
+        try {
+            if (currentDate.isNotBlank()) {
+                val formatter = SimpleDateFormat(
+                    "yyyy-MM-dd",
+                    Locale.US
+                )
+                formatter.isLenient = false
+
+                val parsed = formatter.parse(currentDate)
+
+                if (parsed != null) {
+                    calendar.time = parsed
+                }
+            }
+        } catch (_: Exception) {
+            // Use today's date if the existing date is invalid.
+        }
+
+        DatePickerDialog(
+            context,
+            { _, year, month, day ->
+
+                val selectedDate = String.format(
+                    Locale.US,
+                    "%04d-%02d-%02d",
+                    year,
+                    month + 1,
+                    day
+                )
+
+                onDateSelected(selectedDate)
+                error = ""
+            },
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH),
+            calendar.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+// --------------------------------------------------
+// TIME PICKER
+// --------------------------------------------------
+
+    fun openTimePicker(
+        currentTime: String,
+        onTimeSelected: (String) -> Unit
+    ) {
+
+        val calendar = Calendar.getInstance()
+
+        try {
+            if (currentTime.isNotBlank()) {
+                val formatter = SimpleDateFormat(
+                    "hh:mm a",
+                    Locale.US
+                )
+                val parsed = formatter.parse(currentTime)
+
+                if (parsed != null) {
+                    calendar.time = parsed
+                }
+            }
+        } catch (_: Exception) {
+            // Use the current time if the existing time is invalid.
+        }
+
+        TimePickerDialog(
+            context,
+            { _, hour, minute ->
+
+                val selectedCalendar = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, hour)
+                    set(Calendar.MINUTE, minute)
+                }
+
+                val formattedTime = SimpleDateFormat(
+                    "hh:mm a",
+                    Locale.US
+                ).format(selectedCalendar.time)
+
+                onTimeSelected(formattedTime.uppercase(Locale.US))
+                error = ""
+            },
+            calendar.get(Calendar.HOUR_OF_DAY),
+            calendar.get(Calendar.MINUTE),
+            false
+        ).show()
+    }
+
+// --------------------------------------------------
+// FORM UI
+// --------------------------------------------------
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -483,12 +601,13 @@ fun MedicineFormScreen(
 
         Spacer(Modifier.height(6.dp))
 
-        Text(
-            "Enter your medication details carefully.",
+        Text("Enter your medication details carefully.",
             color = SecondaryText
         )
 
         Spacer(Modifier.height(24.dp))
+
+        // MEDICINE NAME
 
         FormLabel("Medicine Name")
 
@@ -508,15 +627,18 @@ fun MedicineFormScreen(
 
         Spacer(Modifier.height(16.dp))
 
+        // DOSAGE
+
         FormLabel("Dosage")
 
         OutlinedTextField(
             value = dosage,
             onValueChange = {
                 dosage = it
+                error = ""
             },
             placeholder = {
-                Text("e.g. 500 mg")
+                Text("e.g. 500 mg, 10 ml")
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -525,7 +647,8 @@ fun MedicineFormScreen(
 
         Spacer(Modifier.height(18.dp))
 
-        // Multiple medication times.
+        // MEDICATION TIMES
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -554,23 +677,38 @@ fun MedicineFormScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
 
-                OutlinedTextField(
-                    value = time,
-                    onValueChange = { newTime ->
+                OutlinedButton(
+                    onClick = {
+                        openTimePicker(time) { selectedTime ->
 
-                        times = times.toMutableList().also {
-                            it[index] = newTime.uppercase(Locale.US)
+                            times = times.toMutableList().also {
+                                it[index] = selectedTime
+                            }
                         }
-
-                        error = ""
-                    },
-                    placeholder = {
-                        Text("08:00 AM")
                     },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(14.dp),
-                    singleLine = true
-                )
+                    contentPadding = PaddingValues(16.dp)
+                ) {
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+
+                        Text(
+                            time.ifBlank { "Select time" },
+                            color = if (time.isBlank()) {
+                                SecondaryText
+                            } else {
+                                DarkText
+                            }
+                        )
+
+                        Text("◷", color = HealthGreen)
+                    }
+                }
 
                 if (times.size > 1) {
 
@@ -594,63 +732,106 @@ fun MedicineFormScreen(
         }
 
         Text(
-            "Example: 08:00 AM or 02:30 PM",
+            "Choose the time using the clock. You can add multiple times.",
             color = SecondaryText,
             fontSize = 12.sp
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
+
+        // START DATE
 
         FormLabel("Start Date")
 
-        OutlinedTextField(
-            value = startDate,
-            onValueChange = {
-                startDate = it
-            },
-            placeholder = {
-                Text("YYYY-MM-DD")
+        OutlinedButton(
+            onClick = {
+                openDatePicker(startDate) {
+                    startDate = it
+                }
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
-            singleLine = true
-        )
+            contentPadding = PaddingValues(16.dp)
+        ) {
 
-        Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+
+                Text(
+                    startDate.ifBlank { "Select start date" },
+                    color = if (startDate.isBlank()) {
+                        SecondaryText} else {
+                        DarkText
+                    }
+                )
+
+                Text("▦", color = HealthGreen)
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // END DATE
 
         FormLabel("End Date")
 
-        OutlinedTextField(
-            value = endDate,
-            onValueChange = {
-                endDate = it
-            },
-            placeholder = {
-                Text("YYYY-MM-DD")
+        OutlinedButton(
+            onClick = {
+                openDatePicker(endDate) {
+                    endDate = it
+                }
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
-            singleLine = true
-        )
+            contentPadding = PaddingValues(16.dp)
+        ) {
 
-        Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+
+                Text(
+                    endDate.ifBlank { "Select end date" },
+                    color = if (endDate.isBlank()) {
+                        SecondaryText
+                    } else {
+                        DarkText
+                    }
+                )
+
+                Text("▦", color = HealthGreen)
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // FREQUENCY
 
         FormLabel("Frequency")
 
         OutlinedTextField(
             value = frequency,
-            onValueChange = {
-                frequency = it
-            },
+            onValueChange = { frequency = it },
             placeholder = {
-                Text("e.g. Daily or Weekly")
+                Text("e.g. Daily, Weekly, Every 8 hours")
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
-            singleLine = true
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = HealthGreen,
+                unfocusedBorderColor = Color.LightGray
+            )
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
+
+        // NOTES
 
         FormLabel("Notes (Optional)")
 
@@ -680,6 +861,8 @@ fun MedicineFormScreen(
 
         Spacer(Modifier.height(24.dp))
 
+        // SAVE MEDICINE
+
         Button(
             onClick = {
 
@@ -696,16 +879,19 @@ fun MedicineFormScreen(
                         error = "Please enter the dosage."
 
                     cleanTimes.any { !isValidTime(it) } ->
-                        error = "Enter all times in the format 08:00 AM."
+                        error = "Please select all medication times."
 
                     cleanTimes.distinct().size != cleanTimes.size ->
                         error = "Duplicate medication times are not allowed."
 
                     startDate.isBlank() || endDate.isBlank() ->
-                        error = "Please enter the start and end dates."
+                        error = "Please select the start and end dates."
+
+                    startDate > endDate ->
+                        error = "End date cannot be before start date."
 
                     frequency.isBlank() ->
-                        error = "Please enter the frequency."
+                        error = "Please select the frequency."
 
                     else -> {
 
@@ -720,9 +906,9 @@ fun MedicineFormScreen(
                                 dosage = dosage.trim(),
                                 time = sortedTimes.first(),
                                 times = sortedTimes,
-                                startDate = startDate.trim(),
-                                endDate = endDate.trim(),
-                                frequency = frequency.trim(),
+                                startDate = startDate,
+                                endDate = endDate,
+                                frequency = frequency,
                                 notes = notes.trim(),
                                 takenDoseKeys = medicine?.takenDoseKeys
                                     ?: emptyList(),
@@ -963,7 +1149,7 @@ fun DetailsScreen(
 // --------------------------------------------------
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(    onLogout: () -> Unit) {
 
     var notifications by remember {
         mutableStateOf(true)
@@ -1089,7 +1275,21 @@ fun SettingsScreen() {
             color = SecondaryText,
             fontSize = 13.sp
         )
-    }
+
+        Spacer(Modifier.height(24.dp))
+
+        OutlinedButton(
+            onClick = onLogout,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = Color(0xFFD96868)
+            )
+        ) {
+            Text("Logout")
+        }    }
 }
 
 // --------------------------------------------------

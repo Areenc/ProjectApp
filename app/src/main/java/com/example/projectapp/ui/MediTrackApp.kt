@@ -25,7 +25,7 @@ enum class AppScreen {
 }
 
 @Composable
-fun MediTrackApp() {
+fun MediTrackApp(userid: String) {
 
     val context = LocalContext.current
 
@@ -37,8 +37,8 @@ fun MediTrackApp() {
         mutableStateOf("")
     }
 
-    val repository = remember {
-        MedicineRepository()
+    val repository = remember(userid) {
+        MedicineRepository(userid)
     }
 
     val medicines = repository.getAllMedicines()
@@ -197,8 +197,13 @@ fun MediTrackApp() {
                     medicines = medicines
                 )
 
-                AppScreen.SETTINGS -> SettingsScreen()
-
+                AppScreen.SETTINGS -> SettingsScreen(
+                    onLogout = {
+                        com.google.firebase.auth.FirebaseAuth
+                            .getInstance()
+                            .signOut()
+                    }
+                )
                 AppScreen.ADD -> MedicineFormScreen(
                     medicine = null,
                     onBack = {
