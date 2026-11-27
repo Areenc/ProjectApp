@@ -10,7 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import com.example.projectapp.ui.MediTrackApp
+import com.example.projectapp.auth.AuthGate
 import com.example.projectapp.ui.theme.ProjectAppTheme
 
 class MainActivity : ComponentActivity() {
@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ProjectAppTheme {
-                MediTrackApp()
+                AuthGate()
             }
         }
 

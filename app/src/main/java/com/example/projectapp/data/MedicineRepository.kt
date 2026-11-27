@@ -6,15 +6,21 @@ import com.example.projectapp.model.Medicine
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 
-class MedicineRepository {
+class MedicineRepository(userId: String) {
 
     private val db = FirebaseFirestore.getInstance()
-    private val collection = db.collection("medicines")
+
+    // Each user has a separate medicines collection.
+    private val collection = db.collection("users")
+        .document(userId)
+        .collection("medicines")
 
     private val medicines = mutableStateListOf<Medicine>()
+
     private var listenerRegistration: ListenerRegistration? = null
 
     fun startListening(onError: (String) -> Unit = {}) {
+
         if (listenerRegistration != null) return
 
         listenerRegistration = collection.addSnapshotListener { snapshot, error ->
@@ -89,6 +95,7 @@ class MedicineRepository {
         medicine: Medicine,
         onResult: (Boolean, String?) -> Unit
     ) {
+
         val error = MedicineValidator.validate(medicine)
 
         if (error != null || medicine.id.isBlank()) {
@@ -110,6 +117,7 @@ class MedicineRepository {
         medicine: Medicine,
         onResult: (Boolean, String?) -> Unit
     ) {
+
         val error = MedicineValidator.validate(medicine)
 
         if (error != null || medicine.id.isBlank()) {
@@ -121,14 +129,16 @@ class MedicineRepository {
             .set(medicineToMap(medicine))
             .addOnSuccessListener {
                 onResult(true, null)
-            }
-            .addOnFailureListener {
+            }.addOnFailureListener {
                 onResult(false, it.message ?: "Failed to update medicine.")
             }
-    }fun deleteMedicine(
+    }
+
+    fun deleteMedicine(
         id: String,
         onResult: (Boolean, String?) -> Unit
     ) {
+
         if (id.isBlank()) {
             onResult(false, "Invalid medicine ID.")
             return
