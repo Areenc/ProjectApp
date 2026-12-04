@@ -51,6 +51,23 @@ fun MedicineCard(
         listOf(medicine.time)
     }
 
+    val todayDate = SimpleDateFormat(
+        "yyyy-MM-dd",
+        Locale.US
+    ).format(
+        Calendar.getInstance().apply {
+            timeInMillis = currentTime
+        }.time
+    )
+
+    val hasNotStarted = medicine.startDate.isNotBlank() &&
+            todayDate < medicine.startDate
+
+    val hasEnded = medicine.endDate.isNotBlank() &&
+            todayDate > medicine.endDate
+
+    val isTreatmentActive = !hasNotStarted && !hasEnded
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -138,30 +155,41 @@ fun MedicineCard(
                     currentTime
                 )
 
-                val isOverdue = !taken &&
+                val isOverdue = isTreatmentActive &&
+                        !taken &&
                         scheduledTime != null &&
                         currentTime >= scheduledTime
 
                 val statusText = when {
-                    taken -> "✓ Dose taken successfully"
+                    hasNotStarted ->
+                        "Treatment starts on ${SimpleDateFormat("MMM d, yyyy", Locale.US).format(
+                            SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(medicine.startDate)!!
+                        )}"
+
+                    hasEnded ->
+                        "Treatment period has ended"
+
+                    taken ->
+                        "Dose taken successfully"
 
                     scheduledTime == null ->
                         "Invalid time format"
 
                     isOverdue ->
-                        "Overdue by ${formatDuration(currentTime - scheduledTime)}"
+                        "Dose time has passed"
 
                     else ->
-                        "Due in ${formatDuration(scheduledTime - currentTime)}"
+                        ""
                 }
-
                 val statusColor = when {
+                    hasNotStarted || hasEnded -> SecondaryText
                     taken -> HealthGreen
                     isOverdue -> RedText
                     else -> WarningText
                 }
 
                 val statusBackground = when {
+                    hasNotStarted || hasEnded -> Color(0xFFF1F3F2)
                     taken -> SoftGreen
                     isOverdue -> SoftRed
                     else -> SoftOrange
@@ -185,22 +213,24 @@ fun MedicineCard(
                             color = HealthGreen
                         )
 
-                        Spacer(Modifier.height(7.dp))
+                        if (statusText.isNotBlank()) {
+                            Spacer(Modifier.height(7.dp))
 
-                        Surface(
-                            shape = RoundedCornerShape(9.dp),
-                            color = statusBackground
-                        ) {
-                            Text(
-                                text = statusText,
-                                modifier = Modifier.padding(
-                                    horizontal = 10.dp,
-                                    vertical = 7.dp
-                                ),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = statusColor
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = statusBackground
+                            ) {
+                                Text(
+                                    text = statusText,
+                                    modifier = Modifier.padding(
+                                        horizontal = 10.dp,
+                                        vertical = 7.dp
+                                    ),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = statusColor
+                                )
+                            }
                         }
                     }
 
@@ -230,7 +260,7 @@ fun MedicineCard(
                             onClick = {
                                 onDoseTaken(doseTime)
                             },
-                            enabled = scheduledTime != null,
+                            enabled = isTreatmentActive && scheduledTime != null,
                             shape = RoundedCornerShape(13.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = HealthGreen

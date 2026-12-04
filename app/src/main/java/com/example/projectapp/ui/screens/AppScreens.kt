@@ -174,13 +174,7 @@ fun HomeScreen(
                 color = DarkText
             )
 
-            TextButton(onClick = onAdd) {
-                Text(
-                    "+ Add Medicine",
-                    color = HealthGreen,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+
         }
 
         if (medicines.isEmpty()) {
