@@ -238,7 +238,7 @@ fun MediTrackApp(userid: String) {
                                     currentScreen = AppScreen.HOME
 
                                     showMessage(
-                                        "Medicine added successfully!"
+                                        "${newMedicine.name} added successfully!"
                                     )
 
                                 } else {
@@ -330,7 +330,6 @@ fun MediTrackApp(userid: String) {
                                                     time = doseTime
                                                 )
                                             }
-
                                             showMessage(
                                                 "Medicine updated successfully!"
                                             )

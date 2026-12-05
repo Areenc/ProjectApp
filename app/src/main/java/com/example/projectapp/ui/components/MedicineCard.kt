@@ -32,7 +32,8 @@ private val RedText = Color(0xFFD96868)
 fun MedicineCard(
     medicine: Medicine,
     onClick: () -> Unit,
-    onDoseTaken: (String) -> Unit
+    onDoseTaken: (String) -> Unit,
+    showTakenDoses: Boolean = true
 ) {
 
     var currentTime by remember {
@@ -50,6 +51,23 @@ fun MedicineCard(
     val medicineTimes = medicine.times.ifEmpty {
         listOf(medicine.time)
     }
+
+    val todayDate = SimpleDateFormat(
+        "yyyy-MM-dd",
+        Locale.US
+    ).format(
+        Calendar.getInstance().apply {
+            timeInMillis = currentTime
+        }.time
+    )
+
+    val hasNotStarted = medicine.startDate.isNotBlank() &&
+            todayDate < medicine.startDate
+
+    val hasEnded = medicine.endDate.isNotBlank() &&
+            todayDate > medicine.endDate
+
+    val isTreatmentActive = !hasNotStarted && !hasEnded
 
     Card(
         modifier = Modifier
@@ -128,191 +146,214 @@ fun MedicineCard(
 
             medicineTimes.forEach { doseTime ->
 
-                val taken = isDoseTakenToday(
-                    medicine,
-                    doseTime
-                )
-
-                val scheduledTime = getTodayTimeMillis(
-                    doseTime,
-                    currentTime
-                )
-
-                val isOverdue = !taken &&
-                        scheduledTime != null &&
-                        currentTime >= scheduledTime
-
-                val statusText = when {
-                    taken -> "✓ Dose taken successfully"
-
-                    scheduledTime == null ->
-                        "Invalid time format"
-
-                    isOverdue ->
-                        "Overdue by ${formatDuration(currentTime - scheduledTime)}"
-
-                    else ->
-                        "Due in ${formatDuration(scheduledTime - currentTime)}"
+                val visibleMedicineTimes = medicineTimes.filter { doseTime ->
+                    showTakenDoses || !isDoseTakenToday(medicine, doseTime)
                 }
 
-                val statusColor = when {
-                    taken -> HealthGreen
-                    isOverdue -> RedText
-                    else -> WarningText
-                }
+                visibleMedicineTimes.forEachIndexed { index, doseTime ->
+                    val taken = isDoseTakenToday(
+                        medicine,
+                        doseTime
+                    )
 
-                val statusBackground = when {
-                    taken -> SoftGreen
-                    isOverdue -> SoftRed
-                    else -> SoftOrange
-                }
+                    val scheduledTime = getTodayTimeMillis(
+                        doseTime,
+                        currentTime
+                    )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                    val isOverdue = isTreatmentActive &&
+                            !taken &&
+                            scheduledTime != null &&
+                            currentTime >= scheduledTime
 
-                    Column(
-                        modifier = Modifier.weight(1f)
+                    val statusText = when {
+                        hasNotStarted ->
+                            "Treatment starts on ${
+                                SimpleDateFormat("MMM d, yyyy", Locale.US).format(
+                                    SimpleDateFormat(
+                                        "yyyy-MM-dd",
+                                        Locale.US
+                                    ).parse(medicine.startDate)!!
+                                )
+                            }"
+
+                        hasEnded ->
+                            "Treatment period has ended"
+
+                        taken ->
+                            "Dose taken successfully"
+
+                        scheduledTime == null ->
+                            "Invalid time format"
+
+                        isOverdue ->
+                            "Dose time has passed"
+
+                        else ->
+                            ""
+                    }
+                    val statusColor = when {
+                        hasNotStarted || hasEnded -> SecondaryText
+                        taken -> HealthGreen
+                        isOverdue -> RedText
+                        else -> WarningText
+                    }
+
+                    val statusBackground = when {
+                        hasNotStarted || hasEnded -> Color(0xFFF1F3F2)
+                        taken -> SoftGreen
+                        isOverdue -> SoftRed
+                        else -> SoftOrange
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
 
-                        Text(
-                            text = "◷  $doseTime",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = HealthGreen
-                        )
-
-                        Spacer(Modifier.height(7.dp))
-
-                        Surface(
-                            shape = RoundedCornerShape(9.dp),
-                            color = statusBackground
+                        Column(
+                            modifier = Modifier.weight(1f)
                         ) {
+
                             Text(
-                                text = statusText,
-                                modifier = Modifier.padding(
-                                    horizontal = 10.dp,
-                                    vertical = 7.dp
-                                ),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = statusColor
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    if (taken) {
-
-                        Surface(
-                            shape = RoundedCornerShape(13.dp),
-                            color = SoftGreen
-                        ) {
-                            Text(
-                                text = "✓ Taken",
-                                modifier = Modifier.padding(
-                                    horizontal = 13.dp,
-                                    vertical = 12.dp
-                                ),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
+                                text = "◷  $doseTime",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = HealthGreen
                             )
+
+                            if (statusText.isNotBlank()) {
+                                Spacer(Modifier.height(7.dp))
+
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = statusBackground
+                                ) {
+                                    Text(
+                                        text = statusText,
+                                        modifier = Modifier.padding(
+                                            horizontal = 10.dp,
+                                            vertical = 7.dp
+                                        ),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = statusColor
+                                    )
+                                }
+                            }
                         }
 
-                    } else {
+                        Spacer(Modifier.width(8.dp))
 
-                        Button(
-                            onClick = {
-                                onDoseTaken(doseTime)
-                            },
-                            enabled = scheduledTime != null,
-                            shape = RoundedCornerShape(13.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = HealthGreen
-                            ),
-                            contentPadding = PaddingValues(
-                                horizontal = 12.dp,
-                                vertical = 11.dp
-                            )
-                        ) {
-                            Text(
-                                text = "Mark as Taken",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (taken) {
+
+                            Surface(
+                                shape = RoundedCornerShape(13.dp),
+                                color = SoftGreen
+                            ) {
+                                Text(
+                                    text = "✓ Taken",
+                                    modifier = Modifier.padding(
+                                        horizontal = 13.dp,
+                                        vertical = 12.dp
+                                    ),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HealthGreen
+                                )
+                            }
+
+                        } else {
+
+                            Button(
+                                onClick = {
+                                    onDoseTaken(doseTime)
+                                },
+                                enabled = isTreatmentActive && scheduledTime != null,
+                                shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HealthGreen
+                                ),
+                                contentPadding = PaddingValues(
+                                    horizontal = 12.dp,
+                                    vertical = 11.dp
+                                )
+                            ) {
+                                Text(
+                                    text = "Mark as Taken",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
-                }
 
-                if (doseTime != medicineTimes.last()) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 5.dp),
-                        color = Color(0xFFF0F3F1)
-                    )
+                    if (index != visibleMedicineTimes.lastIndex) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 5.dp),
+                            color = Color(0xFFF0F3F1)
+                        )
+                    }
                 }
             }
         }
     }
 }
+    private fun getTodayTimeMillis(
+        time: String,
+        currentTime: Long
+    ): Long? {
 
-private fun getTodayTimeMillis(
-    time: String,
-    currentTime: Long
-): Long? {
+        return try {
 
-    return try {
+            val formatter = SimpleDateFormat(
+                "hh:mm a",
+                Locale.US
+            ).apply {
+                isLenient = false
+            }
 
-        val formatter = SimpleDateFormat(
-            "hh:mm a",
-            Locale.US
-        ).apply {
-            isLenient = false
+            val parsed = formatter.parse(
+                time.trim().uppercase(Locale.US)
+            ) ?: return null
+
+            val parsedCalendar = Calendar.getInstance().apply {
+                this.time = parsed
+            }
+
+            Calendar.getInstance().apply {
+                timeInMillis = currentTime
+
+                set(
+                    Calendar.HOUR_OF_DAY,
+                    parsedCalendar.get(Calendar.HOUR_OF_DAY)
+                )
+
+                set(
+                    Calendar.MINUTE,
+                    parsedCalendar.get(Calendar.MINUTE)
+                )
+
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+
+        } catch (_: Exception) {
+            null
         }
+    }
 
-        val parsed = formatter.parse(
-            time.trim().uppercase(Locale.US)
-        ) ?: return null
+    private fun formatDuration(milliseconds: Long): String {
 
-        val parsedCalendar = Calendar.getInstance().apply {
-            this.time = parsed
+        val totalMinutes = (milliseconds / 60_000).coerceAtLeast(0)
+
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+
+        return when {
+            hours > 0 -> "${hours}h ${minutes}m"
+            else -> "${minutes}m"
         }
-
-        Calendar.getInstance().apply {
-            timeInMillis = currentTime
-
-            set(
-                Calendar.HOUR_OF_DAY,
-                parsedCalendar.get(Calendar.HOUR_OF_DAY)
-            )
-
-            set(
-                Calendar.MINUTE,
-                parsedCalendar.get(Calendar.MINUTE)
-            )
-
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-
-    } catch (_: Exception) {
-        null
     }
-}
-
-private fun formatDuration(milliseconds: Long): String {
-
-    val totalMinutes = (milliseconds / 60_000).coerceAtLeast(0)
-
-    val hours = totalMinutes / 60
-    val minutes = totalMinutes % 60
-
-    return when {
-        hours > 0 -> "${hours}h ${minutes}m"
-        else -> "${minutes}m"
-    }
-}
