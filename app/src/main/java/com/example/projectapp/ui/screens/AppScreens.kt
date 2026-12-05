@@ -45,11 +45,21 @@ fun HomeScreen(
     onDoseTaken: (Medicine, String) -> Unit
 ) {
 
-    val totalDoses = medicines.sumOf {
+    val todayDate = remember {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            .format(Calendar.getInstance().time)
+    }
+
+    val todayMedicines = medicines.filter { medicine ->
+        todayDate >= medicine.startDate &&
+                todayDate <= medicine.endDate
+    }
+
+    val totalDoses = todayMedicines.sumOf {
         it.times.ifEmpty { listOf(it.time) }.size
     }
 
-    val takenDoses = medicines.sumOf { medicine ->
+    val takenDoses = todayMedicines.sumOf { medicine ->
         medicine.times.ifEmpty { listOf(medicine.time) }
             .count { time ->
                 isDoseTakenToday(medicine, time)
@@ -57,7 +67,12 @@ fun HomeScreen(
     }
 
     val remainingDoses = totalDoses - takenDoses
-
+    val remainingMedicines = todayMedicines.filter { medicine ->
+        medicine.times.ifEmpty { listOf(medicine.time) }
+            .any { time ->
+                !isDoseTakenToday(medicine, time)
+            }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -177,11 +192,10 @@ fun HomeScreen(
 
         }
 
-        if (medicines.isEmpty()) {
-
+        if (remainingMedicines.isEmpty()) {
             EmptyState(
-                title = "No medicines yet",
-                message = "Add your first medicine to organize your schedule."
+                title = "No medicines scheduled for today",
+                message = "Your medicines will appear here when their scheduled dates begin."
             )
 
             Button(
@@ -193,11 +207,9 @@ fun HomeScreen(
             ) {
                 Text("Add Your First Medicine")
             }
-
         } else {
 
-            medicines.forEach { medicine ->
-
+            remainingMedicines.forEach { medicine ->
                 MedicineCard(
                     medicine = medicine,
                     onClick = {
@@ -205,7 +217,8 @@ fun HomeScreen(
                     },
                     onDoseTaken = { time ->
                         onDoseTaken(medicine, time)
-                    }
+                    },
+                    showTakenDoses = false
                 )
 
                 Spacer(Modifier.height(12.dp))
