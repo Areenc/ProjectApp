@@ -24,11 +24,10 @@ class MedicineAlarmReceiver : BroadcastReceiver() {
             time = time
         )
 
-        MedicineAlarmScheduler.scheduleDailyDose(
+        // Schedule the next valid dose using saved days and dates.
+        MedicineAlarmScheduler.scheduleNextSavedDose(
             context = context,
             medicineId = id,
-            medicineName = name,
-            dosage = dosage,
             time = time
         )
     }

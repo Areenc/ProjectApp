@@ -23,6 +23,7 @@ import com.example.projectapp.model.isDoseTakenToday
 import com.example.projectapp.ui.components.MedicineCard
 import java.text.SimpleDateFormat
 import java.util.Locale
+import androidx.compose.ui.text.style.TextAlign
 
 private val HealthGreen = Color(0xFF238B75)
 private val SoftGreen = Color(0xFFE3F2EC)
@@ -40,20 +41,43 @@ private val RedText = Color(0xFFD96868)
 @Composable
 fun HomeScreen(
     medicines: List<Medicine>,
+    showFirstMedicinePrompt: Boolean, // NEW
     onAdd: () -> Unit,
     onOpen: (String) -> Unit,
     onDoseTaken: (Medicine, String) -> Unit
-) {
+){
+
 
     val todayDate = remember {
         SimpleDateFormat("yyyy-MM-dd", Locale.US)
             .format(Calendar.getInstance().time)
     }
 
-    val todayMedicines = medicines.filter { medicine ->
-        todayDate >= medicine.startDate &&
-                todayDate <= medicine.endDate
+    val todayDay = remember {
+        SimpleDateFormat("EEEE", Locale.US)
+            .format(Calendar.getInstance().time)
     }
+
+    val todayMedicines = medicines.filter { medicine ->
+
+        val isWithinDateRange =
+            todayDate >= medicine.startDate &&
+                    todayDate <= medicine.endDate
+
+        val selectedDays = medicine.frequency
+            .split(",")
+            .map { it.trim() }
+
+        val isScheduledToday =
+            medicine.frequency.equals("Daily", ignoreCase = true) ||
+                    medicine.frequency.equals("Every Day", ignoreCase = true) ||
+                    selectedDays.any {
+                        it.equals(todayDay, ignoreCase = true)
+                    }
+
+        isWithinDateRange && isScheduledToday
+    }
+
 
     val totalDoses = todayMedicines.sumOf {
         it.times.ifEmpty { listOf(it.time) }.size
@@ -193,19 +217,23 @@ fun HomeScreen(
         }
 
         if (remainingMedicines.isEmpty()) {
+
             EmptyState(
                 title = "No medicines scheduled for today",
                 message = "Your medicines will appear here when their scheduled dates begin."
             )
 
-            Button(
-                onClick = onAdd,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = HealthGreen
-                )
-            ) {
-                Text("Add Your First Medicine")
+            // NEW: Show this button only before the first medicine is added.
+            if (showFirstMedicinePrompt) {
+                Button(
+                    onClick = onAdd,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HealthGreen
+                    )
+                ) {
+                    Text("Add Your First Medicine")
+                }
             }
         } else {
 
@@ -487,11 +515,13 @@ fun MedicineFormScreen(
 // DATE PICKER
 // --------------------------------------------------
 
+
+
     fun openDatePicker(
         currentDate: String,
-        onDateSelected: (String) -> Unit
+        onDateSelected: (String) -> Unit,
+        minimumDate: String? = null
     ) {
-
         val calendar = Calendar.getInstance()
 
         try {
@@ -509,10 +539,36 @@ fun MedicineFormScreen(
                 }
             }
         } catch (_: Exception) {
-            // Use today's date if the existing date is invalid.
+            // Use today's date if invalid.
         }
 
-        DatePickerDialog(
+        val today = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+
+        val minimumCalendar = Calendar.getInstance().apply {
+            time = today.time
+        }
+
+        if (!minimumDate.isNullOrBlank()) {
+            val formatter = SimpleDateFormat(
+                "yyyy-MM-dd",
+                Locale.US
+            )
+
+            val parsedMinimum = formatter.parse(minimumDate)
+
+            if (parsedMinimum != null &&
+                parsedMinimum.after(minimumCalendar.time)
+            ) {
+                minimumCalendar.time = parsedMinimum
+            }
+        }
+
+        val picker = DatePickerDialog(
             context,
             { _, year, month, day ->
 
@@ -530,7 +586,12 @@ fun MedicineFormScreen(
             calendar.get(Calendar.YEAR),
             calendar.get(Calendar.MONTH),
             calendar.get(Calendar.DAY_OF_MONTH)
-        ).show()
+        )
+
+        picker.datePicker.minDate =
+            minimumCalendar.timeInMillis
+
+        picker.show()
     }
 
 // --------------------------------------------------
@@ -752,9 +813,20 @@ fun MedicineFormScreen(
 
         OutlinedButton(
             onClick = {
-                openDatePicker(startDate) {
-                    startDate = it
-                }
+
+                openDatePicker(
+                    currentDate = startDate,
+                    onDateSelected = { selectedDate ->
+
+                        startDate = selectedDate
+
+                        // Update end date if it becomes earlier than start date.
+                        if (endDate.isNotBlank() && endDate < selectedDate) {
+                            endDate = selectedDate
+                        }
+                    }
+                )
+
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -787,9 +859,15 @@ fun MedicineFormScreen(
 
         OutlinedButton(
             onClick = {
-                openDatePicker(endDate) {
-                    endDate = it
-                }
+
+                openDatePicker(
+                    currentDate = endDate,
+                    minimumDate = startDate,
+                    onDateSelected = { selectedDate ->
+                        endDate = selectedDate
+                    }
+                )
+
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -819,24 +897,146 @@ fun MedicineFormScreen(
 
         // FREQUENCY
 
-        FormLabel("Frequency")
 
-        OutlinedTextField(
-            value = frequency,
-            onValueChange = { frequency = it },
-            placeholder = {
-                Text("e.g. Daily, Weekly, Every 8 hours")
+        // MEDICATION DAYS
+
+        val weekDays = listOf(
+            "Saturday", "Sunday", "Monday",
+            "Tuesday", "Wednesday", "Thursday",
+            "Friday"
+        )
+
+        var selectedDays by remember(medicine) {
+            mutableStateOf(
+                medicine?.frequency?.let { saved ->
+                    if (saved == "Daily" || saved == "Every Day") {
+                        weekDays.toSet()
+                    } else {
+                        weekDays.filter {
+                            it in saved.split(",").map { day -> day.trim() }
+                        }.toSet()
+                    }
+                } ?: emptySet()
+            )
+        }
+
+        FormLabel("Medication Days")
+
+        Spacer(Modifier.height(12.dp))
+
+        // FIRST ROW
+
+        val dayRows = listOf(
+            weekDays.take(3),
+            weekDays.drop(3).take(3),
+            weekDays.drop(6)
+        )
+
+        dayRows.forEach { rowDays ->
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowDays.forEach { day ->
+
+                    val shortDay = day.take(3)
+                    val isSelected = day in selectedDays
+
+                    Surface(
+                        onClick = {
+                            selectedDays = if (isSelected) {
+                                selectedDays - day
+                            } else {
+                                selectedDays + day
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) {
+                            HealthGreen
+                        } else {
+                            Color(0xFFE5E8E6)
+                        }
+                    ) {
+                        Text(
+                            shortDay,
+                            modifier = Modifier.padding(
+                                vertical = 13.dp
+                            ),
+                            textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected) {
+                                Color.White
+                            } else {
+                                DarkText
+                            }
+                        )
+                    }
+                }
+
+                repeat(3 - rowDays.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+        }
+
+        // EVERY DAY BUTTON
+
+        val isEveryDay = selectedDays.size == 7
+
+        Surface(
+            onClick = {
+                selectedDays = if (isEveryDay) {
+                    emptySet()
+                } else {
+                    weekDays.toSet()
+                }
             },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = HealthGreen,
-                unfocusedBorderColor = Color.LightGray
+            shape = RoundedCornerShape(12.dp),
+            color = if (isEveryDay) {
+                HealthGreen
+            } else {
+                Color(0xFFE5E8E6)
+            }
+        ) {
+            Text(
+                "Every Day",
+                modifier = Modifier.padding(vertical = 14.dp),
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.Bold,
+                color = if (isEveryDay) {
+                    Color.White
+                } else {
+                    DarkText
+                }
             )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // SELECTED DAYS
+
+        Text(
+            text = if (isEveryDay) {
+                "Selected: Every Day"
+            } else if (selectedDays.isEmpty()) {
+                "Selected: None"
+            } else {
+                "Selected: " + weekDays
+                    .filter { it in selectedDays }
+                    .joinToString(", ")
+            },
+            color = HealthGreen,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
         )
 
         Spacer(Modifier.height(18.dp))
+
 
         // NOTES
 
@@ -897,8 +1097,8 @@ fun MedicineFormScreen(
                     startDate > endDate ->
                         error = "End date cannot be before start date."
 
-                    frequency.isBlank() ->
-                        error = "Please select the frequency."
+                    selectedDays.isEmpty() ->
+                        error = "Please select at least one medication day."
 
                     else -> {
 
@@ -915,8 +1115,12 @@ fun MedicineFormScreen(
                                 times = sortedTimes,
                                 startDate = startDate,
                                 endDate = endDate,
-                                frequency = frequency,
-                                notes = notes.trim(),
+                                frequency = if (selectedDays.size == 7) {
+                                    "Every Day"
+                                } else {
+                                    weekDays.filter { it in selectedDays }
+                                        .joinToString(", ")
+                                },                                notes = notes.trim(),
                                 takenDoseKeys = medicine?.takenDoseKeys
                                     ?: emptyList(),
                                 isTaken = medicine?.isTaken ?: false
