@@ -1,5 +1,5 @@
 package com.example.projectapp.data
-
+import com.example.projectapp.model.doseKeyForToday
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.example.projectapp.model.Medicine
@@ -26,7 +26,7 @@ class MedicineRepository(userId: String) {
     private var listenerRegistration: ListenerRegistration? = null
 
     fun startListening(onError: (String) -> Unit = {}) {
-        // NEW: Restore the saved first-medicine status.
+
         userDocument.get()
             .addOnSuccessListener { document ->
                 if (hasEverAddedMedicine.value != true) {
@@ -58,6 +58,39 @@ class MedicineRepository(userId: String) {
                 val endDate = document.getString("endDate") ?: return@mapNotNull null
                 val frequency = document.getString("frequency") ?: return@mapNotNull null
 
+                val times = (document.get("times") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: listOf(time)
+
+                val taken = document.getBoolean("isTaken") ?: false
+
+                val takenKeys = (document.get("takenDoseKeys") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: emptyList()
+
+                val previousMedicine = medicines.find { it.id == document.id }
+
+                var syncedKeys = takenKeys
+
+                // Detect manual changes to isTaken in Firestore.
+                if (previousMedicine != null &&
+                    previousMedicine.isTaken != taken
+                ) {
+
+                    val todayKeys = times
+                        .map { doseTime -> doseKeyForToday(doseTime) }
+                        .toSet()
+
+                    syncedKeys = if (taken) {
+                        (takenKeys + todayKeys).distinct()
+                    } else {
+                        takenKeys.filterNot { it in todayKeys }
+                    }
+
+                    // Save synchronized dose keys in Firestore.
+                    document.reference.update("takenDoseKeys", syncedKeys)
+                }
+
                 Medicine(
                     id = document.id,
                     name = name,
@@ -67,19 +100,15 @@ class MedicineRepository(userId: String) {
                     endDate = endDate,
                     frequency = frequency,
                     notes = document.getString("notes") ?: "",
-                    times = (document.get("times") as? List<*>)
-                        ?.filterIsInstance<String>()
-                        ?: listOf(time),
-                    takenDoseKeys = (document.get("takenDoseKeys") as? List<*>)
-                        ?.filterIsInstance<String>()
-                        ?: emptyList(),
-                    isTaken = document.getBoolean("isTaken") ?: false
+                    times = times,
+                    takenDoseKeys = syncedKeys,
+                    isTaken = taken
                 )
             }
 
             medicines.clear()
             medicines.addAll(updatedMedicines)
-            // NEW: Existing medicines mean the user has already added one.
+
             if (snapshot.documents.isNotEmpty()) {
                 hasEverAddedMedicine.value = true
 

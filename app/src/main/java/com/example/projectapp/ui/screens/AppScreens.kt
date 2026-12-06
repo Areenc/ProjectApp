@@ -285,7 +285,7 @@ fun ScheduleScreen(
 
         ScreenHeader(
             title = "Medicine Schedule",
-            subtitle = "Your daily medication times."
+            subtitle = "Your  medication times."
         )
 
         Spacer(Modifier.height(20.dp))
@@ -1040,20 +1040,6 @@ fun MedicineFormScreen(
 
         // NOTES
 
-        FormLabel("Notes (Optional)")
-
-        OutlinedTextField(
-            value = notes,
-            onValueChange = {
-                notes = it
-            },
-            placeholder = {
-                Text("Additional information...")
-            },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            minLines = 3
-        )
 
         if (error.isNotBlank()) {
 

@@ -144,13 +144,11 @@ fun MedicineCard(
 
             Spacer(Modifier.height(10.dp))
 
-            medicineTimes.forEach { doseTime ->
+            val visibleMedicineTimes = medicineTimes.filter { doseTime ->
+                showTakenDoses || !isDoseTakenToday(medicine, doseTime)
+            }
 
-                val visibleMedicineTimes = medicineTimes.filter { doseTime ->
-                    showTakenDoses || !isDoseTakenToday(medicine, doseTime)
-                }
-
-                visibleMedicineTimes.forEachIndexed { index, doseTime ->
+            visibleMedicineTimes.forEachIndexed { index, doseTime ->
                     val taken = isDoseTakenToday(
                         medicine,
                         doseTime
@@ -300,7 +298,7 @@ fun MedicineCard(
             }
         }
     }
-}
+
     private fun getTodayTimeMillis(
         time: String,
         currentTime: Long
