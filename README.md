@@ -20,7 +20,6 @@ MediTrack addresses this problem by providing an organized medication schedule, 
 - **Dose Tracking:** Mark individual doses as taken.
 - **Dose History:** Review medication records and adherence.
 - **Notifications:** Receive reminders at scheduled medication times.
-- **Countdown:** View the remaining time before the next dose.
 - **Overdue Status:** Display how long a dose has been overdue.
 - **Edit and Delete:** Update or remove medication records.
 
