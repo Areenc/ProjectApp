@@ -16,12 +16,16 @@ object MedicineAlarmScheduler {
     private const val PREFS = "medicine_alarms"
     private const val PREFIX = "dose_"
 
+    // Schedule a medicine dose with its selected days and treatment period.
     fun scheduleDailyDose(
         context: Context,
         medicineId: String,
         medicineName: String,
         dosage: String,
-        time: String
+        time: String,
+        frequency: String = "Every Day",
+        startDate: String = "",
+        endDate: String = ""
     ) {
         val prefs = context.getSharedPreferences(
             PREFS,
@@ -35,54 +39,145 @@ object MedicineAlarmScheduler {
             put("name", medicineName)
             put("dosage", dosage)
             put("time", time)
+            put("frequency", frequency)
+            put("startDate", startDate)
+            put("endDate", endDate)
         }
 
         prefs.edit().putString(key, data.toString()).apply()
 
-        scheduleNext(
-            context,
-            medicineId,
-            medicineName,
-            dosage,
-            time
-        )
+        scheduleNext(context, data)
     }
 
+    // Find the next valid dose date.
     private fun scheduleNext(
         context: Context,
-        medicineId: String,
-        medicineName: String,
-        dosage: String,
-        time: String
+        data: JSONObject
     ) {
-        val formatter = SimpleDateFormat(
+        val medicineId = data.optString("id")
+        val medicineName = data.optString("name")
+        val dosage = data.optString("dosage")
+        val time = data.optString("time")
+        val frequency = data.optString("frequency", "Every Day")
+        val startDate = data.optString("startDate")
+        val endDate = data.optString("endDate")
+
+        val timeFormatter = SimpleDateFormat(
             "hh:mm a",
             Locale.US
         ).apply {
             isLenient = false
         }
 
-        val parsedTime = formatter.parse(time) ?: return
+        val parsedTime = try {
+            timeFormatter.parse(time)
+        } catch (_: Exception) {
+            null
+        } ?: return
 
-        val parsedCalendar = Calendar.getInstance().apply {
+        val dateFormatter = SimpleDateFormat(
+            "yyyy-MM-dd",
+            Locale.US
+        ).apply {
+            isLenient = false
+        }
+
+        val selectedDays = frequency
+            .split(",")
+            .map { it.trim() }
+
+        val everyDay =
+            frequency.equals("Daily", true) ||
+                    frequency.equals("Every Day", true)
+
+        val timeCalendar = Calendar.getInstance().apply {
             this.time = parsedTime
         }
 
-        val calendar = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY,
-                parsedCalendar.get(Calendar.HOUR_OF_DAY))
+        val now = System.currentTimeMillis()
 
-            set(Calendar.MINUTE,
-                parsedCalendar.get(Calendar.MINUTE))
-
+        val candidate = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-
-            if (timeInMillis <= System.currentTimeMillis()) {
-                add(Calendar.DAY_OF_YEAR, 1)
-            }
         }
 
+        // Search for the next valid date.
+        repeat(3660) {
+
+            val candidateDate = dateFormatter.format(candidate.time)
+
+            // Do not schedule before treatment starts.
+            if (startDate.isNotBlank() &&
+                candidateDate < startDate
+            ) {
+                candidate.add(Calendar.DAY_OF_YEAR, 1)
+                return@repeat
+            }
+
+            // Stop after treatment ends.
+            if (endDate.isNotBlank() &&
+                candidateDate > endDate
+            ) {
+                return
+            }
+
+            val dayName = SimpleDateFormat(
+                "EEEE",
+                Locale.US
+            ).format(candidate.time)
+
+            val isSelectedDay =
+                everyDay || selectedDays.any {
+                    it.equals(dayName, ignoreCase = true)
+                }
+
+            if (isSelectedDay) {
+
+                val alarmCalendar = candidate.clone() as Calendar
+
+                alarmCalendar.set(
+                    Calendar.HOUR_OF_DAY,
+                    timeCalendar.get(Calendar.HOUR_OF_DAY)
+                )
+
+                alarmCalendar.set(
+                    Calendar.MINUTE,
+                    timeCalendar.get(Calendar.MINUTE)
+                )
+
+                alarmCalendar.set(Calendar.SECOND, 0)
+                alarmCalendar.set(Calendar.MILLISECOND, 0)
+
+                if (alarmCalendar.timeInMillis > now) {
+
+                    scheduleAlarm(
+                        context = context,
+                        medicineId = medicineId,
+                        medicineName = medicineName,
+                        dosage = dosage,
+                        time = time,
+                        triggerAt = alarmCalendar.timeInMillis
+                    )
+
+                    return
+                }
+            }
+
+            candidate.add(Calendar.DAY_OF_YEAR, 1)
+        }
+    }
+
+    // Create the actual Android alarm.
+    private fun scheduleAlarm(
+        context: Context,
+        medicineId: String,
+        medicineName: String,
+        dosage: String,
+        time: String,
+        triggerAt: Long
+    ) {
         val intent = Intent(
             context,
             MedicineAlarmReceiver::class.java
@@ -113,18 +208,44 @@ object MedicineAlarmScheduler {
         ) {
             alarmManager.setExactAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                calendar.timeInMillis,
+                triggerAt,
                 pendingIntent
             )
         } else {
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
-                calendar.timeInMillis,
+                triggerAt,
                 pendingIntent
             )
         }
     }
 
+    // Schedule the next dose using the saved medicine information.
+    fun scheduleNextSavedDose(
+        context: Context,
+        medicineId: String,
+        time: String
+    ) {
+        val prefs = context.getSharedPreferences(
+            PREFS,
+            Context.MODE_PRIVATE
+        )
+
+        val key = PREFIX + "${medicineId}_${time.hashCode()}"
+
+        val savedData = prefs.getString(key, null) ?: return
+
+        try {
+            scheduleNext(
+                context,
+                JSONObject(savedData)
+            )
+        } catch (_: Exception) {
+            // Ignore invalid saved alarm data.
+        }
+    }
+
+    // Cancel all alarms belonging to one medicine.
     fun cancelMedicine(
         context: Context,
         medicineId: String
@@ -139,34 +260,40 @@ object MedicineAlarmScheduler {
         prefs.all.forEach { (key, value) ->
 
             if (key.startsWith(PREFIX) && value is String) {
-                val data = JSONObject(value)
 
-                if (data.optString("id") == medicineId) {
-                    val time = data.optString("time")
+                try {
+                    val data = JSONObject(value)
 
-                    val intent = Intent(
-                        context,
-                        MedicineAlarmReceiver::class.java
-                    )
+                    if (data.optString("id") == medicineId) {
 
-                    val pendingIntent = PendingIntent.getBroadcast(
-                        context,
-                        "$medicineId|$time".hashCode(),
-                        intent,
-                        PendingIntent.FLAG_NO_CREATE or
-                                PendingIntent.FLAG_IMMUTABLE
-                    )
+                        val time = data.optString("time")
 
-                    pendingIntent?.let {
-                        val alarmManager = context.getSystemService(
-                            Context.ALARM_SERVICE
-                        ) as AlarmManager
+                        val intent = Intent(
+                            context,
+                            MedicineAlarmReceiver::class.java
+                        )
 
-                        alarmManager.cancel(it)
-                        it.cancel()
+                        val pendingIntent = PendingIntent.getBroadcast(
+                            context,
+                            "$medicineId|$time".hashCode(),
+                            intent,
+                            PendingIntent.FLAG_NO_CREATE or
+                                    PendingIntent.FLAG_IMMUTABLE
+                        )
+
+                        pendingIntent?.let {
+                            val alarmManager = context.getSystemService(
+                                Context.ALARM_SERVICE
+                            ) as AlarmManager
+
+                            alarmManager.cancel(it)
+                            it.cancel()
+                        }
+
+                        editor.remove(key)
                     }
-
-                    editor.remove(key)
+                } catch (_: Exception) {
+                    // Ignore invalid saved alarm data.
                 }
             }
         }
@@ -174,26 +301,23 @@ object MedicineAlarmScheduler {
         editor.apply()
     }
 
+    // Restore saved alarms.
     fun restoreAlarms(context: Context) {
         val prefs = context.getSharedPreferences(
             PREFS,
             Context.MODE_PRIVATE
         )
 
-        prefs.all.forEach { (_, value) ->
-            if (value is String) {
+        prefs.all.forEach { (key, value) ->
+
+            if (key.startsWith(PREFIX) && value is String) {
+
                 try {
                     val data = JSONObject(value)
+                    scheduleNext(context, data)
 
-                    scheduleNext(
-                        context,
-                        data.getString("id"),
-                        data.getString("name"),
-                        data.getString("dosage"),
-                        data.getString("time")
-                    )
                 } catch (_: Exception) {
-                    // Ignore invalid saved alarm data
+                    // Ignore invalid saved alarm data.
                 }
             }
         }

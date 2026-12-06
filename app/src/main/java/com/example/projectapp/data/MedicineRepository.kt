@@ -1,11 +1,12 @@
 package com.example.projectapp.data
-
+import com.example.projectapp.model.doseKeyForToday
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.example.projectapp.model.Medicine
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
-
+import androidx.compose.runtime.mutableStateOf
+import com.google.firebase.firestore.SetOptions
 class MedicineRepository(userId: String) {
 
     private val db = FirebaseFirestore.getInstance()
@@ -17,9 +18,25 @@ class MedicineRepository(userId: String) {
 
     private val medicines = mutableStateListOf<Medicine>()
 
+    // NEW: Tracks whether the user has ever added a medicine.
+    val hasEverAddedMedicine = mutableStateOf<Boolean?>(null)
+
+    // NEW: Stores the first-medicine status for this user.
+    private val userDocument = db.collection("users").document(userId)
     private var listenerRegistration: ListenerRegistration? = null
 
     fun startListening(onError: (String) -> Unit = {}) {
+
+        userDocument.get()
+            .addOnSuccessListener { document ->
+                if (hasEverAddedMedicine.value != true) {
+                    hasEverAddedMedicine.value =
+                        document.getBoolean("hasEverAddedMedicine") ?: false
+                }
+            }
+            .addOnFailureListener { error ->
+                onError(error.message ?: "Failed to load medicine status.")
+            }
 
         if (listenerRegistration != null) return
 
@@ -41,6 +58,39 @@ class MedicineRepository(userId: String) {
                 val endDate = document.getString("endDate") ?: return@mapNotNull null
                 val frequency = document.getString("frequency") ?: return@mapNotNull null
 
+                val times = (document.get("times") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: listOf(time)
+
+                val taken = document.getBoolean("isTaken") ?: false
+
+                val takenKeys = (document.get("takenDoseKeys") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: emptyList()
+
+                val previousMedicine = medicines.find { it.id == document.id }
+
+                var syncedKeys = takenKeys
+
+                // Detect manual changes to isTaken in Firestore.
+                if (previousMedicine != null &&
+                    previousMedicine.isTaken != taken
+                ) {
+
+                    val todayKeys = times
+                        .map { doseTime -> doseKeyForToday(doseTime) }
+                        .toSet()
+
+                    syncedKeys = if (taken) {
+                        (takenKeys + todayKeys).distinct()
+                    } else {
+                        takenKeys.filterNot { it in todayKeys }
+                    }
+
+                    // Save synchronized dose keys in Firestore.
+                    document.reference.update("takenDoseKeys", syncedKeys)
+                }
+
                 Medicine(
                     id = document.id,
                     name = name,
@@ -50,18 +100,23 @@ class MedicineRepository(userId: String) {
                     endDate = endDate,
                     frequency = frequency,
                     notes = document.getString("notes") ?: "",
-                    times = (document.get("times") as? List<*>)
-                        ?.filterIsInstance<String>()
-                        ?: listOf(time),
-                    takenDoseKeys = (document.get("takenDoseKeys") as? List<*>)
-                        ?.filterIsInstance<String>()
-                        ?: emptyList(),
-                    isTaken = document.getBoolean("isTaken") ?: false
+                    times = times,
+                    takenDoseKeys = syncedKeys,
+                    isTaken = taken
                 )
             }
 
             medicines.clear()
             medicines.addAll(updatedMedicines)
+
+            if (snapshot.documents.isNotEmpty()) {
+                hasEverAddedMedicine.value = true
+
+                userDocument.set(
+                    mapOf("hasEverAddedMedicine" to true),
+                    SetOptions.merge()
+                )
+            }
         }
     }
 
@@ -106,7 +161,22 @@ class MedicineRepository(userId: String) {
         collection.document(medicine.id)
             .set(medicineToMap(medicine))
             .addOnSuccessListener {
-                onResult(true, null)
+
+                // NEW: Save permanently that the user added a medicine.
+                userDocument.set(
+                    mapOf("hasEverAddedMedicine" to true),
+                    SetOptions.merge()
+                ).addOnSuccessListener {
+
+                    hasEverAddedMedicine.value = true
+                    onResult(true, null)
+
+                }.addOnFailureListener { error ->
+                    onResult(
+                        false,
+                        error.message ?: "Failed to save medicine status."
+                    )
+                }
             }
             .addOnFailureListener {
                 onResult(false, it.message ?: "Failed to add medicine.")

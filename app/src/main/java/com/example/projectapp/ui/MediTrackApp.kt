@@ -1,3 +1,4 @@
+
 package com.example.projectapp.ui
 
 import android.widget.Toast
@@ -51,7 +52,7 @@ fun MediTrackApp(userid: String) {
         ).show()
     }
 
-// Start real-time Firestore updates.
+    // Start real-time Firestore updates.
     DisposableEffect(repository) {
         repository.startListening { error ->
             showMessage(error)
@@ -62,29 +63,37 @@ fun MediTrackApp(userid: String) {
         }
     }
 
-// Restore and schedule alarms when medicines are loaded or changed.
+    // Restore saved alarms.
     LaunchedEffect(Unit) {
         MedicineAlarmScheduler.restoreAlarms(context)
     }
 
+    // NEW: Monitor medicine days and treatment dates.
     LaunchedEffect(
         medicines.map { medicine ->
             listOf(
                 medicine.id,
                 medicine.name,
                 medicine.dosage,
-                medicine.times
+                medicine.times,
+                medicine.frequency,
+                medicine.startDate,
+                medicine.endDate
             )
         }
     ) {
         medicines.forEach { medicine ->
             medicine.times.forEach { doseTime ->
+
                 MedicineAlarmScheduler.scheduleDailyDose(
                     context = context,
                     medicineId = medicine.id,
                     medicineName = medicine.name,
                     dosage = medicine.dosage,
-                    time = doseTime
+                    time = doseTime,
+                    frequency = medicine.frequency,
+                    startDate = medicine.startDate,
+                    endDate = medicine.endDate
                 )
             }
         }
@@ -129,6 +138,7 @@ fun MediTrackApp(userid: String) {
                 )
             ) {
                 NavigationBar {
+
                     val items = listOf(
                         AppScreen.HOME to "Home",
                         AppScreen.SCHEDULE to "Schedule",
@@ -137,6 +147,7 @@ fun MediTrackApp(userid: String) {
                     )
 
                     items.forEach { (screen, label) ->
+
                         NavigationBarItem(
                             selected = currentScreen == screen,
                             onClick = {
@@ -170,13 +181,18 @@ fun MediTrackApp(userid: String) {
 
                 AppScreen.HOME -> HomeScreen(
                     medicines = medicines,
+                    showFirstMedicinePrompt =
+                        repository.hasEverAddedMedicine.value == false,
+
                     onAdd = {
                         currentScreen = AppScreen.ADD
                     },
+
                     onOpen = { id ->
                         selectedId = id
                         currentScreen = AppScreen.DETAILS
                     },
+
                     onDoseTaken = { medicine, time ->
                         markDoseTaken(medicine, time)
                     }
@@ -184,10 +200,12 @@ fun MediTrackApp(userid: String) {
 
                 AppScreen.SCHEDULE -> ScheduleScreen(
                     medicines = medicines,
+
                     onOpen = { id ->
                         selectedId = id
                         currentScreen = AppScreen.DETAILS
                     },
+
                     onDoseTaken = { medicine, time ->
                         markDoseTaken(medicine, time)
                     }
@@ -204,11 +222,14 @@ fun MediTrackApp(userid: String) {
                             .signOut()
                     }
                 )
+
                 AppScreen.ADD -> MedicineFormScreen(
                     medicine = null,
+
                     onBack = {
                         currentScreen = AppScreen.HOME
                     },
+
                     onSave = { medicine ->
 
                         val error = MedicineValidator.validate(medicine)
@@ -225,13 +246,18 @@ fun MediTrackApp(userid: String) {
 
                                 if (saved) {
 
+                                    // NEW: Schedule using selected days and dates.
                                     newMedicine.times.forEach { doseTime ->
+
                                         MedicineAlarmScheduler.scheduleDailyDose(
                                             context = context,
                                             medicineId = newMedicine.id,
                                             medicineName = newMedicine.name,
                                             dosage = newMedicine.dosage,
-                                            time = doseTime
+                                            time = doseTime,
+                                            frequency = newMedicine.frequency,
+                                            startDate = newMedicine.startDate,
+                                            endDate = newMedicine.endDate
                                         )
                                     }
 
@@ -257,12 +283,15 @@ fun MediTrackApp(userid: String) {
 
                         DetailsScreen(
                             medicine = medicine,
+
                             onBack = {
                                 currentScreen = AppScreen.HOME
                             },
+
                             onEdit = {
                                 currentScreen = AppScreen.EDIT
                             },
+
                             onDelete = {
 
                                 repository.deleteMedicine(medicine.id) { deleted, error ->
@@ -277,7 +306,8 @@ fun MediTrackApp(userid: String) {
                                         selectedId = ""
                                         currentScreen = AppScreen.HOME
 
-                                        showMessage("Medicine deleted successfully!"
+                                        showMessage(
+                                            "Medicine deleted successfully!"
                                         )
 
                                     } else {
@@ -297,9 +327,11 @@ fun MediTrackApp(userid: String) {
 
                         MedicineFormScreen(
                             medicine = medicine,
+
                             onBack = {
                                 currentScreen = AppScreen.DETAILS
                             },
+
                             onSave = { updated ->
 
                                 val error = MedicineValidator.validate(updated)
@@ -316,20 +348,27 @@ fun MediTrackApp(userid: String) {
 
                                         if (saved) {
 
+                                            // Cancel previous alarms.
                                             MedicineAlarmScheduler.cancelMedicine(
                                                 context,
                                                 medicine.id
                                             )
 
+                                            // NEW: Schedule using updated days and dates.
                                             updatedMedicine.times.forEach { doseTime ->
+
                                                 MedicineAlarmScheduler.scheduleDailyDose(
                                                     context = context,
                                                     medicineId = updatedMedicine.id,
                                                     medicineName = updatedMedicine.name,
                                                     dosage = updatedMedicine.dosage,
-                                                    time = doseTime
+                                                    time = doseTime,
+                                                    frequency = updatedMedicine.frequency,
+                                                    startDate = updatedMedicine.startDate,
+                                                    endDate = updatedMedicine.endDate
                                                 )
                                             }
+
                                             showMessage(
                                                 "Medicine updated successfully!"
                                             )
